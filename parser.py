@@ -1,10 +1,19 @@
+"""Parser of the map files."""
+
 from exception import ParserError
 from typing import Any
 import re
 
 
 class Parser:
+    """Read a map file and check its content."""
+
     def __init__(self, mapfile: str) -> None:
+        """Create a parser.
+
+        Args:
+            mapfile: Path of the map file to parse.
+        """
         self.mapfile = mapfile
         self.nb_drones: int = 0
         self.hubs: dict[str, dict[str, Any]] = {}
@@ -18,6 +27,14 @@ class Parser:
         self.has_end: bool = False
 
     def read_line(self) -> list[str]:
+        """Read the map file.
+
+        Returns:
+            The lines of the file.
+
+        Raises:
+            ParserError: If the file cannot be read.
+        """
         try:
             with open(self.mapfile, "r", encoding="utf-8") as file:
                 return file.readlines()
@@ -28,6 +45,14 @@ class Parser:
             )
 
     def network(self) -> dict[str, Any]:
+        """Parse the whole file.
+
+        Returns:
+            A dict with nb_drones, hubs, connection, start and end.
+
+        Raises:
+            ParserError: If the file is invalid.
+        """
         lines = self.read_line()
         line_no: int = 0
 
@@ -38,7 +63,10 @@ class Parser:
 
             if not self.first_done:
                 if not line_clean.startswith("nb_drones:"):
-                    raise ParserError(line_no, "first line must be 'nb_drones: <n>'")
+                    raise ParserError(
+                        line_no,
+                        "first line must be 'nb_drones: <n>'"
+                    )
                 self.first_done = True
 
             self.parse_line(line_clean, line_no)
@@ -61,6 +89,15 @@ class Parser:
         }
 
     def parse_line(self, line: str, line_no: int) -> None:
+        """Dispatch a cleaned line to the matching parsing method.
+
+        Args:
+            line: Line without comment nor surrounding spaces.
+            line_no: Line number, used in error messages.
+
+        Raises:
+            ParserError: If the instruction is unknown.
+        """
         if line.startswith("nb_drones:"):
             self.parse_nb_drones(line, line_no)
         elif line.startswith("start_hub:"):
@@ -75,6 +112,16 @@ class Parser:
             raise ParserError(line_no, "Invalid instruction")
 
     def parse_hub(self, line: str, hub_type: str, line_no: int) -> None:
+        """Parse a start_hub, end_hub or hub line and store the hub.
+
+        Args:
+            line: Line to parse.
+            hub_type: One of start_hub, end_hub or hub.
+            line_no: Line number, used in error messages.
+
+        Raises:
+            ParserError: If the format, name or coordinates are invalid.
+        """
         pattern = (
             r"^(?:start_hub|end_hub|hub):\s+"
             r"([^\s-]+)\s+(-?\d+)\s+(-?\d+)"
@@ -87,11 +134,22 @@ class Parser:
                 f"Invalid hub format: '{line}'"
             )
         name, x, y, meta = match.groups()
+        current_coords = (int(x), int(y))
+
+        for existing_name, existing_hub in self.hubs.items():
+            existing_coords = (existing_hub["x"], existing_hub["y"])
+            if current_coords == existing_coords:
+                raise ParserError(
+                    line_no,
+                    f"Duplicate coordinates {current_coords}:"
+                    f" hub '{name}' overlaps with '{existing_name}'."
+                )
+
         hub = {
             "name": name,
             "x": int(x),
             "y": int(y),
-            "metadata": self.parse_metadata(name, meta, line_no)
+            "metadata": self.parse_metadata(hub_type, meta, line_no)
         }
 
         if name in self.hubs:
@@ -117,10 +175,19 @@ class Parser:
                 )
             self.end = hub
             self.has_end = True
+
         self.hubs[name] = hub
 
-
     def parse_connection(self, line: str, line_no: int) -> None:
+        """Parse a connection line and store the link.
+
+        Args:
+            line: Line to parse.
+            line_no: Line number, used in error messages.
+
+        Raises:
+            ParserError: If the connection is invalid or duplicated.
+        """
         pattern = r"^connection:\s+([^\s-]+)-([^\s-]+)" r"(?:\s+\[(.*?)\])?$"
         match = re.match(pattern, line)
         if not match:
@@ -133,13 +200,22 @@ class Parser:
             raise ParserError(line_no, "A hub cannot be connected to itself.")
         key = frozenset((hub1, hub2))
         if key in self.links:
-            raise ParserError(line_no, f"Duplicate connection '{hub1}-{hub2}'.")
+            raise ParserError(
+                line_no,
+                f"Duplicate connection '{hub1}-{hub2}'."
+            )
 
         capacity = 1
         if meta is not None:
             items = meta.split()
-            if len(items) != 1 or not items[0].startswith("max_link_capacity="):
-                raise ParserError(line_no, f"Invalid connection metadata: '{meta}'")
+            if (
+                len(items) != 1
+                or not items[0].startswith("max_link_capacity=")
+            ):
+                raise ParserError(
+                    line_no,
+                    f"Invalid connection metadata: '{meta}'"
+                )
             capacity = self.check_positive(
                 items[0].split("=", 1)[1], "max_link_capacity", line_no
             )
@@ -149,6 +225,19 @@ class Parser:
     def parse_metadata(
         self, hub_type: str, meta: str | None, line_no: int
     ) -> dict[str, str]:
+        """Parse the metadata written between brackets.
+
+        Args:
+            hub_type: One of start_hub, end_hub or hub.
+            meta: Raw metadata text, or None.
+            line_no: Line number, used in error messages.
+
+        Returns:
+            The metadata as a dict {key: value}.
+
+        Raises:
+            ParserError: If a key or a value is invalid.
+        """
         metadata: dict[str, str] = {}
         if not meta:
             return metadata
@@ -197,9 +286,22 @@ class Parser:
 
     @staticmethod
     def check_positive(value: str, name: str, line_no: int) -> int:
+        """Convert a value to a strictly positive integer.
+
+        Args:
+            value: Text to convert.
+            name: Name of the field, used in error messages.
+            line_no: Line number, used in error messages.
+
+        Returns:
+            The converted integer.
+
+        Raises:
+            ParserError: If the value is not a positive integer.
+        """
         try:
             number = int(value)
-        except ValueError as e:
+        except ValueError:
             raise ParserError(
                 line_no,
                 f"{name} must be an integer."
@@ -212,6 +314,15 @@ class Parser:
         return number
 
     def parse_nb_drones(self, line: str, line_no: int) -> None:
+        """Parse the nb_drones line.
+
+        Args:
+            line: Line to parse.
+            line_no: Line number, used in error messages.
+
+        Raises:
+            ParserError: If the value is invalid or already defined.
+        """
         value = line.split(":", 1)[1].strip()
 
         try:

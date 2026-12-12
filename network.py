@@ -1,3 +1,5 @@
+"""Graph model: zones, links and the network that holds them."""
+
 from typing import Any, Optional
 
 
@@ -10,7 +12,7 @@ class Zone:
         x: int,
         y: int,
         kind: str = "normal",
-        color: Optional[str] = None,
+        color: Optional[str] | str = None,
         max_drones: int = 1,
         is_start: bool = False,
         is_end: bool = False,
@@ -120,7 +122,9 @@ class Network:
 
     def neighbors(self, name: str) -> list[str]:
         """Return the zones reachable from `name` (blocked ones removed)."""
-        return [n for n in self.adjacency[name] if not self.zones[n].is_blocked]
+        return [
+            n for n in self.adjacency[name] if not self.zones[n].is_blocked
+        ]
 
     @classmethod
     def build_network(cls, data: dict[str, Any]) -> "Network":
