@@ -27,7 +27,40 @@ def group_by_turn(plans: list[list[Step]]) -> dict[int, list[str]]:
     return turns
 
 
-def print_turns(plans: list[list[Step]]) -> int:
+def capacity_usage(
+    network: Network, plans: list[list[Step]]
+) -> dict[int, tuple[dict[str, int], dict[frozenset[str], int]]]:
+    """Count the drones in each zone and on each link, for every turn.
+
+    A zone is counted if a drone is in it at the end of the turn. A link is
+    counted if a drone uses it during the turn (same rule as Reservations).
+
+    Args:
+        network: Network that gives the start zone.
+        plans: plans[i] is the list of Step of drone i.
+
+    Returns:
+        A dict {turn: (zone_count, link_count)}.
+    """
+    last_turn = max((s.turn for p in plans for s in p), default=0)
+    usage: dict[int, tuple[dict[str, int], dict[frozenset[str], int]]] = {
+        t: ({}, {}) for t in range(1, last_turn + 1)
+    }
+    for path in plans:
+        by_turn = {step.turn: step for step in path}
+        position: str | None = network.start
+        for turn in range(1, last_turn + 1):
+            zones, links = usage[turn]
+            step = by_turn.get(turn)
+            if step is not None:
+                key = frozenset((step.source, step.destination))
+                links[key] = links.get(key, 0) + 1
+                position = None if step.in_transit else step.destination
+            if position is not None:
+                zones[position] = zones.get(position, 0) + 1
+    return usage
+
+def print_turns(plans: list[list[Step]], network: Network | None = None) -> int:
     """Print one line per turn.
 
     Args:
@@ -41,62 +74,20 @@ def print_turns(plans: list[list[Step]]) -> int:
         return 0
 
     last_turn = max(turns)
+    usage = capacity_usage(network, plans) if network else {}
     for turn in range(1, last_turn + 1):
         print(" ".join(turns.get(turn, [])))
+        if network is not None:
+            zones, links = usage[turn]
+            for name, count in zones.items():
+                zone = network.get_zone(name)
+                limit = "inf" if zone.is_start or zone.is_end \
+                    else zone.max_drones
+                print(f"  Zone {name}: {count}/{limit} drones")
+            for key, count in links.items():
+                link = network.get_link(*key)
+                print(
+                    f"  Connection {link.a}-{link.b}: "
+                    f"{count}/{link.capacity} capacity used"
+                )
     return last_turn
-
-
-def print_capacity_info(network: Network, plans: list[list[Step]]) -> None:
-    """Display zone and connection capacity usage for each turn."""
-    zone_use: dict[tuple[str, int], int] = defaultdict(int)
-    link_use: dict[tuple[frozenset[str], int], int] = defaultdict(int)
-
-    total_turns = max(
-        (step.turn for path in plans for step in path),
-        default=0
-    )
-
-    for path in plans:
-        if not path:
-            continue
-
-        for turn in range(1, path[0].turn):
-            zone_use[(network.start, turn)] += 1
-
-        for i, step in enumerate(path):
-            link_key = (frozenset((step.source, step.destination)), step.turn)
-            link_use[link_key] += 1
-
-            if step.in_transit:
-                continue
-
-            if i + 1 < len(path):
-                last_turn = path[i + 1].turn - 1
-            else:
-                last_turn = total_turns
-
-            for turn in range(step.turn, last_turn + 1):
-                zone_use[(step.destination, turn)] += 1
-
-    print("\nCapacity information:")
-
-    for turn in range(1, total_turns + 1):
-        print(f"\nTurn {turn}:")
-
-        print("  Zones:")
-        for zone in network.zones.values():
-            count = zone_use[(zone.name, turn)]
-
-            if zone.is_start or zone.is_end:
-                capacity = "unlimited"
-            else:
-                capacity = str(zone.max_drones)
-
-            print(f"    {zone.name}: " f"{count}/{capacity} drones")
-
-        print("  Connections:")
-        for link in network.links.values():
-            key = (frozenset((link.a, link.b)), turn)
-            count = link_use[key]
-
-            print(f"    {link.a}-{link.b}: " f"{count}/{link.capacity} drones")

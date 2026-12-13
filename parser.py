@@ -38,7 +38,7 @@ class Parser:
         try:
             with open(self.mapfile, "r", encoding="utf-8") as file:
                 return file.readlines()
-        except OSError as e:
+        except (OSError, Exception) as e:
             raise ParserError(
                 0,
                 f"can't not read '{self.mapfile}': {e}"
@@ -128,12 +128,31 @@ class Parser:
             r"(?:\s+\[(.*?)\])?$"
         )
         match = re.match(pattern, line)
+        if line.count("[") > 1 or line.count("]") > 1:
+            raise ParserError(
+                line_no,
+                "Error: multiple metadata blocks are not allowed"
+            )
         if not match:
             raise ParserError(
                 line_no,
                 f"Invalid hub format: '{line}'"
             )
         name, x, y, meta = match.groups()
+        if meta is not None and meta.strip():
+            for item in meta.split():
+                if "=" not in item:
+                    raise ParserError(
+                        line_no,
+                        f"Invalid metadata format: '{item}' "
+                        "(expected key=value)"
+                    )
+                key, value = item.split("=", 1)
+                if not key.strip() or not value.strip():
+                    raise ParserError(
+                        line_no,
+                        "Error: metadata key and value cannot be empty."
+                    )
         current_coords = (int(x), int(y))
 
         for existing_name, existing_hub in self.hubs.items():
@@ -327,6 +346,13 @@ class Parser:
 
         try:
             nb_drones = int(value)
+            if (nb_drones > 200):
+                raise ParserError(
+                    line_no,
+                    "Error: the maximum number of drones is 200"
+                    " to avoid excessive CPU usage and performance issues."
+                )
+
         except ValueError:
             raise ParserError(
                 line_no,

@@ -34,8 +34,11 @@ The program contains:
    and link capacities;
 3. a **pathfinding / scheduling algorithm** that plans every drone to minimize
    the total number of turns;
-4. a **text output** with one line per turn (`D<ID>-<zone>`, or
-   `D<ID>-<connection>` for a drone still in flight toward a restricted zone);
+4. a **text output** with one line per turn. Each moving drone is printed as
+   `D<ID>-<zone>` when it arrives in a zone, or as
+   `D<ID>-<source>-<destination>` while it is in flight on the connection
+   toward a restricted zone (first turn of the 2-turn move). Drones that do
+   not move during a turn are omitted;
 5. a **graphical simulation** (raylib) animating the drones on the network.
 
 ### Constraints respected
@@ -235,7 +238,7 @@ computational resources.
 | easy / 03_basic_capacity | 4 | 4 | <= 6 |
 | medium / 01_dead_end_trap | 5 | 8 | <= 12 |
 | medium / 02_circular_loop | 6 | 15 | <= 15 |
-| medium / 03_priority_puzzle | 3 | 5 | <= 12 |
+| medium / 03_priority_puzzle | 5 | 7 | <= 12 |
 | hard / 01_maze_nightmare | 8 | 13 | <= 30 |
 | hard / 02_capacity_hell | 12 | 16 | <= 35 |
 | hard / 03_ultimate_challenge | 15 | 26 | <= 45 |
@@ -308,6 +311,18 @@ D3-goal D4-goal
 ```
 
 The `maps/medium/03_priority_puzzle.txt` map contains 3 drones. Its result should be checked against the current planner output; the performance table above records the tested result of 5 turns.
+
+**Output format.** Each line lists the drones that move during that turn:
+
+- `D<ID>-<zone>`: the drone arrives in `<zone>` at the end of the turn;
+- `D<ID>-<source>-<destination>`: the drone is in transit on the connection
+  `<source>-<destination>` toward a restricted zone. It reaches
+  `<destination>` on the next turn (printed as `D<ID>-<destination>`), since
+  it cannot wait on the connection.
+
+For example, `D1-roof1-corridor` followed on the next line by
+`D1-corridor` means that D1 left `roof1` toward the restricted zone
+`corridor` and arrived there one turn later.
 
 ## Resources
 
